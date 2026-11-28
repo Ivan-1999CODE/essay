@@ -131,6 +131,13 @@ test('the placed hamburger layers keep their colors and become the learner’s t
     await page.goto(pathToFileURL(path.join(__dirname, '..', 'burger-lab.html')).href);
     const advanced = page.locator('[data-case-version="advanced"]');
     await page.locator('#step-6').click();
+    const basic = page.locator('[data-case-version="basic"]');
+    await basic.locator('summary').click();
+    const basicPoints = language => basic.locator(`p[lang="${language}"]`).nth(1).locator('.essay-point').allInnerTexts();
+    const points = await basicPoints('en');
+    const translations = await basicPoints('zh-Hant');
+    assert.equal(points.length, 2);
+    assert.equal(translations.length, 2);
     await advanced.locator(':scope > summary').click();
     assert.equal(await advanced.locator('p[lang="en"]').count(), 0);
     await page.locator('#step-1').click();
@@ -161,39 +168,49 @@ test('the placed hamburger layers keep their colors and become the learner’s t
     await page.locator('[data-stance-place]').click();
     const stance = await page.locator('#stanceSentence').innerText();
     await page.locator('#step-4').click();
-    const points = [];
-    const translations = [];
-    for (const [slot, why] of [[1, 'friends'], [2, 'active']]) {
+    const layer = slot => page.locator(`#liveBurger [data-layer="${slot}"] .user-content`);
+    for (const [slot, why] of [[1, 'relax'], [2, 'family']]) {
       await page.locator(`[data-support-slot="${slot}"]`).click();
       await page.locator(`[data-support-why][value="${why}"]`).check();
       await page.locator('[data-point-preset]').click();
-      if (slot === 2) await page.locator('[data-point-mode="explain"]').check();
-      points.push(await page.locator('#pointSentencePreview').innerText());
-      translations.push(await page.locator('#pointSentenceTranslation').innerText());
+      assert.equal(await page.locator('[data-point-mode]').count(), 0);
+      const rows = page.locator('#pointSentenceResult [data-point-role]');
+      assert.deepEqual(await rows.evaluateAll(nodes => nodes.map(node => node.dataset.pointRole)),
+        ['reason', 'example', 'explanation']);
+      for (const [row, label] of [[0, 'Reason'], [1, 'Example'], [2, 'Explanation']]) {
+        assert.ok(await rows.nth(row).getByText(new RegExp('\\b' + label + '\\b')).isVisible());
+      }
+      const sentences = await rows.locator('p[lang="en"]').allInnerTexts();
+      const glosses = await rows.locator('p[lang="zh-Hant"]').allInnerTexts();
+      assert.equal(sentences.length, 3);
+      assert.equal(glosses.length, 3);
+      assert.equal(sentences.join(' '), points[slot - 1]);
+      assert.equal(glosses.join(''), translations[slot - 1]);
+      assert.notEqual(await layer(slot).innerText(), points[slot - 1]);
       await page.locator('[data-support-place]').click();
+      assert.equal(await layer(slot).innerText(), points[slot - 1]);
     }
     await page.locator('#step-5').click();
     for (const slot of [1, 2]) await page.locator(`[data-ending-phrase="${slot}"][value="1"]`).check();
     await page.locator('[data-ending-place]').click();
-    const ending = 'To sum up, my ideal park would offer space to get together with friends and get some exercise by walking.';
-    const phrases = [['get together with friends', '1'], ['get some exercise by walking', '2']];
+    const ending = 'To sum up, my ideal park would offer space to unwind on a walk and share a picnic with my family.';
+    const phrases = [['unwind on a walk', '1'], ['share a picnic with my family', '2']];
     await checkPointSentence(bottom, ending, phrases);
     if (screenshotDir) await page.locator('#liveBurger .burger-card').screenshot({ path: path.join(screenshotDir, 'second-hamburger.png') });
     await page.reload();
     await checkPointSentence(bottom, ending, phrases);
+    for (const slot of [1, 2]) assert.equal(await layer(slot).innerText(), points[slot - 1]);
     await page.locator('#step-6').click();
     await advanced.locator(':scope > summary').click();
     const english = advanced.locator('p[lang="en"]');
     assert.equal(await english.count(), 2);
     assert.equal(await english.first().innerText(), first);
     const second = await english.nth(1).innerText();
-    assert.ok(second.startsWith(stance) && second.endsWith(ending));
-    for (const point of points) assert.ok(second.includes(point), point);
+    assert.equal(second, [stance, ...points, ending].join(' '));
     await advanced.locator('details > summary').click();
     const chinese = advanced.locator('p[lang="zh-Hant"]');
     assert.equal(await chinese.count(), 2);
-    const translated = await chinese.nth(1).innerText();
-    for (const text of translations) assert.ok(translated.includes(text), text);
+    assert.deepEqual(await chinese.nth(1).locator('.essay-point').allInnerTexts(), translations);
     if (screenshotDir) await advanced.screenshot({ path: path.join(screenshotDir, 'learner-case-essay.png') });
     await page.reload();
     await advanced.locator(':scope > summary').click();
@@ -331,7 +348,7 @@ test('the fifth step synchronizes all six material panels and returns to a saved
     const nextSlot = page.locator('[data-support-next-slot]');
     const preset = page.locator('[data-point-preset]');
     const place = page.locator('[data-support-place]');
-    const preview = page.locator('#pointSentencePreview');
+    const preview = page.locator('#pointSentenceResult [data-point-role] p[lang="en"]');
     const checked = () => page.locator('[data-point-material]:checked').evaluateAll(inputs =>
       inputs.map(input => input.dataset.pointMaterial).sort());
     async function checkPanels(openCount) {
@@ -346,7 +363,7 @@ test('the fifth step synchronizes all six material panels and returns to a saved
     await reason('family').check();
     await preset.click();
     const secondPicks = await checked();
-    const secondSentence = await preview.innerText();
+    const secondSentences = await preview.allInnerTexts();
     await place.click();
     assert.equal(await nextSlot.isVisible(), false, 'the second point has no onward shortcut to itself');
     await slot(1).click();
@@ -384,7 +401,7 @@ test('the fifth step synchronizes all six material panels and returns to a saved
     assert.equal(await slot(2).evaluate(button => button === document.activeElement), true);
     assert.equal(await reason('family').isChecked(), true);
     assert.deepEqual(await checked(), secondPicks);
-    assert.equal(await preview.innerText(), secondSentence);
+    assert.deepEqual(await preview.allInnerTexts(), secondSentences);
     assert.equal(await nextSlot.isVisible(), false);
     assert.deepEqual(errors, []);
   } finally {

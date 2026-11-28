@@ -703,8 +703,6 @@ details.bonus-example-card:not([open])>.bonus-example-header{border-bottom:0}
 .stance-options input{margin-top:.35em}
 .stance-materials{margin:1rem 0 0}
 .stance-materials .hint{margin:0 0 .5rem}
-.stance-part{display:inline-block;padding:.35rem .65rem;background:var(--surface-light);border:1px solid var(--line);border-radius:8px}
-.stance-part small{display:block;color:var(--muted);font-size:.8rem}
 .stance-result{margin-top:1rem;border-left:4px solid var(--green)}
 .support-slots{margin:1rem 0 1.25rem}
 .support-work .opening-group{margin:1rem 0}
@@ -727,8 +725,9 @@ details.bonus-example-card:not([open])>.bonus-example-header{border-bottom:0}
 .point-material-options .opening-option{align-items:flex-start;padding:.5rem .65rem}
 .point-material-options input{margin-top:.35rem}
 .point-material-options span{min-width:0;overflow-wrap:anywhere}
-.point-modes{display:flex;flex-wrap:wrap;gap:.5rem}
 .point-preview{margin:.7rem 0;padding:.75rem 1rem;background:var(--surface-strong);border-left:3px solid var(--green);border-radius:4px}
+.point-preview section+section{margin-top:.8rem;padding-top:.8rem;border-top:1px solid var(--line)}
+.point-preview h4{margin:0 0 .2rem;font-size:.9rem;color:var(--green)}
 .point-preview p{margin:0}
 .point-preview p[lang=en]{font:1.08rem/1.65 Georgia,serif;overflow-wrap:anywhere}
 .point-preview p[lang=zh-Hant]{margin-top:.3rem;color:var(--ink)}
@@ -966,7 +965,7 @@ if(Object.hasOwn(topicFiles,lessonKey)){
   });
   return;
 }
-const subtitles=['看懂題目的兩個任務，認識每一段的結構。','先用一句話帶出兩張圖的比較重點，再從圖 A、圖 B 的 5W1H 勾選細節。','看看所選材料如何組成英文句子，再為兩張圖各選一個示範。','從「我想要什麼樣的公園」出發，把自己的選擇寫成第二段的第一句。','從五個 Why 選一個理由，再用前面兩關的 5W1H 寫出自己的解釋或例子。','用前面談過的兩個重點，說明這座公園為什麼適合你。','讀完兩段，看看作者怎麼從兩座公園的差異，寫到自己想要什麼樣的公園。'];
+const subtitles=['看懂題目的兩個任務，認識每一段的結構。','先用一句話帶出兩張圖的比較重點，再從圖 A、圖 B 的 5W1H 勾選細節。','看看所選材料如何組成英文句子，再為兩張圖各選一個示範。','從「我想要什麼樣的公園」出發，把自己的選擇寫成第二段的第一句。','每個重點先說理由，用 5W1H 舉例，最後說明這個例子帶來什麼好處。','用前面談過的兩個重點，說明這座公園為什麼適合你。','讀完兩段，看看作者怎麼從兩座公園的差異，寫到自己想要什麼樣的公園。'];
 const qs=[
  ['Where','場景與位置','環境／設施與所在位置分開標示；可以保留原句用字，也可以使用位置的替換片語。'],
  ['What','動作與活動','從原例句的動作和延伸活動中，挑適合這次組句的材料。'],
@@ -1067,7 +1066,9 @@ function chosenPointMaterials(keys){
  return qs.map(([q])=>pointMaterials.find(item=>item.q===q && selected.includes(item.key))).filter(Boolean);
 }
 function pointSelection(draft){
-  return {materials:chosenPointMaterials(draft.materials).map(item=>item.key),mode:draft.mode==='explain'?'explain':'example'};
+  const materials=chosenPointMaterials(draft.materials).map(item=>item.key);
+  // Old drafts need their writing mode to reproduce a previously adopted sentence.
+  return draft.mode==='explain'?{materials,mode:'explain'}:{materials};
 }
 function validCategories(values){return Array.isArray(values)?[...new Set(values.filter(q=>qs.some(([name])=>q===name)))]:[]}
 const legacyV2Options={
@@ -1398,7 +1399,7 @@ function burger(which,interactive=true){
  const adopted=guide&&s.stancePlan.placed?stanceOpening():null;
  const supports=guide?currentSupportPlans().map((point,i)=>point.placed?supportPassage(i+1):null):[];
  const ending=guide?endingWork().placed:null;
- const guideRoles=[adopted?.sentence||stanceLabel,supports[0]?.text||'第一個理由與例子',supports[1]?.text||'第二個理由與例子',ending?.en||'把兩個重點連回理想公園'];
+ const guideRoles=[adopted?.sentence||stanceLabel,supports[0]?.text||'第一個理由、例子與解釋',supports[1]?.text||'第二個理由、例子與解釋',ending?.en||'把兩個重點連回理想公園'];
  const guideHints=[stanceLabel+'，介紹理想公園的樣貌。','這樣的公園為什麼適合我？選一個理由，說說自己的想法。','這座公園還能帶給我什麼？再從另一個角度寫一個重點。',layerHints[1][3]];
  const layers=layerLabels[which].map((t,i)=>{
   let v='',materialHtml='';
@@ -1833,7 +1834,7 @@ function stanceOpening(){
     let link=i===0?(noun?'with':'where I could'):'and';
     if(mixed)link=(i===0?'that ':'and ')+(noun?'has':'lets me');
     const meaning=(noun?'有':'能讓我')+term.zh;
-    return {term,picture:pictures[i],link,meaning,changedForm:term.en!==item.en};
+    return {term,link,meaning};
   });
   const starter=stanceStarters[s.stancePlan.starter];
   const intro=starter.en+(s.stancePlan.starter==='perspective'?',':'');
@@ -1844,10 +1845,7 @@ function stanceOpening(){
   sentenceParts.push(segment(starter.finish?' '+starter.finish+'.':'.'));
   const sentence=sentenceParts.map(part=>part.t).join('');
   const zh=starter.translate('一座'+parts.map(part=>part.meaning).join('、也')+'的公園');
-  const rule=mixed?'用 that 引出公園的兩個特色。has 後面放設施或景物，lets me 後面放你想做的動作，再用 and 連起這兩部分。':
-    items[0].q==='Where'?'先寫 a park，再用 with 接上設施或景物的名稱，告訴讀者這座公園裡有什麼。':
-    '先寫 a park，再用 where I could 接動詞原形，告訴讀者你想在那裡做什麼。';
-  return {parts,sentenceParts,sentence,zh,rule,intro,finish:starter.finish};
+  return {sentenceParts,sentence,zh};
 }
 function stanceMaterialPicker(p){
   const options=stanceMaterials(p);
@@ -1863,13 +1861,7 @@ function stanceResult(){
     const missing=guidePictures().filter(p=>!chosenStanceMaterial(p)).map(p=>'圖 '+p);
     return `<p class="opening-pending">請從${missing.join(' 和 ')}${missing.length>1?' 各':' '}選一項，就能看到你的完整觀點句。</p>`;
   }
-  const detail=opening.parts.map(({link,term,picture})=>`<span lang="en">${link}</span> ${guideTerm(picture,term)}`).join(' ');
-  const wordChange=opening.parts.some(part=>part.changedForm)?' 圖 A 的 are playing 表示「正在玩」，放到這句時改用原形 play。':'';
-  return `<div class="guide-frame" data-guide-frame="opening"><span class="stance-part"><small>我的開頭</small><b lang="en">${opening.intro}</b></span>
-    <span class="stance-part"><small>我想要的公園</small><b lang="en">a park</b></span>${detail}
-    ${opening.finish?`<span class="stance-part"><small>說出我的看法</small><b lang="en">${opening.finish}</b></span>`:''}</div>
-    <p class="hint">${opening.rule}${wordChange}</p>
-    <div class="opening-result stance-result"><h4>我的第二段開頭</h4><p class="opening-complete" id="stanceSentence" lang="en">${renderMaterialParts(opening.sentenceParts)}</p>
+  return `<div class="opening-result stance-result"><h4>我的第二段開頭</h4><p class="opening-complete" id="stanceSentence" lang="en">${renderMaterialParts(opening.sentenceParts)}</p>
     <p class="opening-complete-zh">${escape(opening.zh)}</p>
     <div class="opening-actions"><button class="btn soft" type="button" data-stance-place aria-disabled="${s.stancePlan.placed}">${s.stancePlan.placed?'✓ 已放進第二個漢堡':'把觀點句放進第二個漢堡'}</button></div></div>
     <p class="hint">下一關再問 Why：「這樣的公園為什麼適合我？」答案可以接成下一句。</p>`;
@@ -1916,7 +1908,7 @@ function restoreSupportDrafts(){
       if(!placedPointText(point))point.placed=false;
       const draft=point.drafts[point.why];
       if(point.placed && draft.placedSentence && !draft.placedSelection){
-        if(pointPreview(point.why,draft).text===draft.placedSentence)draft.placedSelection=pointSelection(draft);
+        if(matchingPointPreview(point.why,draft,i+1,draft.placedSentence))draft.placedSelection=pointSelection(draft);
       }
     });
   }
@@ -1930,9 +1922,8 @@ function supportPassage(slot){
   const text=placedPointText(point);
   if(!text)return null;
   const selection=point.drafts[point.why]?.placedSelection;
-  const preview=selection?pointPreview(point.why,selection):null;
-  const placedPreview=preview?.text===text?preview:null;
-  return {reason:supportReasons[point.why],text,parts:placedPreview?.parts||null,zh:placedPreview?.zh||''};
+  const preview=selection?matchingPointPreview(point.why,selection,slot,text):null;
+  return {reason:supportReasons[point.why],text,parts:preview?.parts,zh:preview?.zh||'',sceneText:preview?.sceneText};
 }
 function pointMaterialPicker(draft){
   const chosen=chosenPointMaterials(draft.materials);
@@ -1950,42 +1941,69 @@ function pointMaterialPicker(draft){
       <div class="point-material-body"><p class="hint">${escape(hint)}</p>${choices}</div></details>`;
   }).join('');
   return `<section data-point-materials aria-labelledby="pointMaterialsTitle">
-    <div class="point-material-heading"><h3 id="pointMaterialsTitle">用前兩關的 5W1H 組成一句話</h3>
+    <div class="point-material-heading"><h3 id="pointMaterialsTitle">用前兩關的 5W1H 寫例句</h3>
       <div class="point-actions">
         <button class="btn preset" type="button" data-point-preset>依例句勾選</button>
         <button class="btn secondary" type="button" id="pointToggleAll" data-point-toggle-all aria-controls="pointMaterialGroups" aria-expanded="false">全部展開</button>
       </div></div>
-    <p>按「依例句勾選」可找出這個理由的例句用了哪些素材。也可以自己搭配，每類可選一項。</p>
+    <p>按「依例句勾選」可以用示範的例句，也可以自己選素材，每類一項。例句會放在理由和解釋之間。</p>
     <div class="point-material-list" id="pointMaterialGroups">${groups}</div></section>`;
-}
-function pointWritingModes(draft){
-  return `<fieldset class="opening-group"><legend>我想怎麼接在理由後面？</legend><div class="point-modes">
-    ${[['example','舉一個例子'],['explain','解釋這個理由']].map(([mode,label])=>`<label class="opening-option"><input type="radio" name="pointMode" data-point-mode="${mode}" value="${mode}" ${(draft.mode||'example')===mode?'checked':''}><span>${label}</span></label>`).join('')}
-    </div></fieldset>`;
 }
 function exampleMaterialKeys(why){
   const example=supportExampleMaterials[why];
   const scene=example.source?.scene || example;
   return scene.parts.filter(part=>part.q).map(part=>example.picture+':'+part.materialId);
 }
-function pointPreview(why,draft={}){
-  const chosen=chosenPointMaterials(draft.materials);
+function pointScene(why,materials,mode='example'){
+  const chosen=chosenPointMaterials(materials);
   const keys=exampleMaterialKeys(why);
-  if(draft.mode!=='explain' && chosen.length===keys.length && chosen.every(item=>keys.includes(item.key))){
+  if(mode!=='explain' && chosen.length===keys.length && chosen.every(item=>keys.includes(item.key))){
     const example=supportExampleMaterials[why];
     const scene=example.source?.scene || example;
     return {text:scene.en, zh:scene.zh, parts:scene.parts, note:example.detail||''};
   }
-  return {...buildPointSentence(why,chosen,draft.mode||'example'),note:''};
+  return {...buildPointSentence(why,chosen,mode),note:''};
+}
+function pointPreview(why,draft,slot){
+  const scene=pointScene(why,draft?.materials);
+  if(!scene.text)return scene;
+  const model=supportExampleMaterials[why];
+  const original=model.source;
+  const transition=slot===1?'First, ':'Second, ';
+  const transitionZh=slot===1?'首先，':'其次，';
+  // Use the model's reason with its own scene (for example, "the lawn").
+  const reason=original?.scene.en===scene.text?original.why:null;
+  const first=transition+(reason?reason.en.replace(/^(?:First|Second), /,''):supportReasons[why].en);
+  const firstZh=transitionZh+(reason?reason.zh.replace(/^(?:首先|其次)，/,''):supportReasons[why].label);
+  let benefit=original?.benefit||model.benefit;
+  if(why==='active' && scene.parts.some(part=>isExerciseBreak(part.materialId))){
+    benefit={en:'A break like this would help me recover after exercise.',zh:'這樣休息一下能幫助我在運動後恢復體力。'};
+  }
+  const sentences=[
+    {role:'reason',label:'Reason · 理由',parts:[segment(first)],zh:firstZh},
+    {role:'example',label:'Example · 例子',parts:scene.parts,zh:scene.zh,note:scene.note},
+    {role:'explanation',label:'Explanation · 解釋',parts:[segment(benefit.en)],zh:benefit.zh}
+  ];
+  const parts=sentences.flatMap((row,i)=>i?[segment(' '),...row.parts]:row.parts);
+  return {sentences,text:parts.map(part=>part.t).join(''),zh:sentences.map(row=>row.zh).join(''),parts,sceneText:scene.text};
+}
+function matchingPointPreview(why,selection,slot,text){
+  const passage=pointPreview(why,selection,slot);
+  if(passage.text===text)return passage;
+  // Before three-sentence placement, only the example or explanation went into the hamburger.
+  const previous=pointScene(why,selection.materials,selection.mode);
+  return previous.text===text?previous:null;
 }
 function pointSentenceResult(point){
-  const {text,zh,parts,note}=pointPreview(point.why,point.drafts[point.why]);
+  const {text,sentences}=pointPreview(point.why,point.drafts[point.why],s.supportSlot);
   const placed=point.placed && placedPointText(point)===text;
   const slotName=s.supportSlot===1?'重點一':'重點二';
-  return `<div class="point-preview" aria-live="polite">
-    ${text?`<p lang="en" id="pointSentencePreview">${renderMaterialParts(parts)}</p>`:'<p id="pointSentencePreview">勾選素材後，這裡會顯示組成的句子。</p>'}
-    ${zh?`<p id="pointSentenceTranslation" lang="zh-Hant">${escape(zh)}</p>`:''}
-    ${note?`<p class="hint">${escape(note)}</p>`:''}</div>
+  const rows=sentences?.map(row=>`<section data-point-role="${row.role}">
+    <h4>${row.label}</h4>
+    <p lang="en">${renderMaterialParts(row.parts)}</p>
+    <p lang="zh-Hant">${escape(row.zh)}</p>
+    ${row.note?`<p class="hint">${escape(row.note)}</p>`:''}</section>`).join('');
+  return `<div class="point-preview" aria-live="polite">${rows||'<p>選好例句素材後，這裡會顯示理由、例子和解釋三句。</p>'}</div>
     <div class="point-actions">
       <button type="button" class="btn soft" data-support-place ${!text?'disabled':''} aria-disabled="${placed||!text}">${placed?'✓ 已放進漢堡':'放進漢堡'} · ${slotName}</button>
       ${s.supportSlot===1?`<button type="button" class="btn secondary" data-support-next-slot aria-controls="supportPart" ${placed?'':'hidden'}><span aria-hidden="true">→</span> 重新前進重點二</button>`:''}
@@ -2003,7 +2021,6 @@ function supportDetails(){
   return `${supportCaseReading(point.why)}
     <div class="point-practice">
       ${pointMaterialPicker(draft)}
-      ${pointWritingModes(draft)}
       <div id="pointSentenceResult">${pointSentenceResult(point)}</div>${previous}
     </div>`;
 }
@@ -2073,8 +2090,8 @@ function endingWork(){
   });
   const matches=points.map((point,i)=>!!point && stored?.sources[i]?.why===point.why && stored.sources[i].text===point.text);
   const choices=matches.map((match,i)=>match?stored.choices[i]:null);
-  const repeated=points.every(Boolean) && points[0].why===points[1].why &&
-    points[0].text.replace(/\s+/g,' ').toLowerCase()===points[1].text.replace(/\s+/g,' ').toLowerCase();
+  const exampleKey=point=>(point.sceneText||point.text).replace(/\s+/g,' ').toLowerCase();
+  const repeated=points.every(Boolean) && points[0].why===points[1].why && exampleKey(points[0])===exampleKey(points[1]);
   return {route,points,choices,repeated,preview:repeated?null:endingSentence(points,choices),
     placed:!repeated && matches.every(Boolean)?endingSentence(points,stored.placed):null};
 }
@@ -2087,6 +2104,7 @@ function secondParagraphEssay(){
   const supports=points.map((point,i)=>{
     if(!point)return null;
     const tone=i+1, transition=i===0?'First, ':'Second, ', transitionZh=i===0?'首先，':'其次，';
+    if(point.sceneText)return {en:point.text,zh:point.zh,parts:point.parts,tone};
     const model=supportExampleMaterials[point.why];
     const scene=model.source?.scene||model;
     const detail=point.parts?point:(scene.en===point.text?scene:null);
@@ -2378,6 +2396,7 @@ const supportExampleMaterials = {
   },
   active: {
     picture: 'B',
+    benefit: {en:legacySupportReasons.active.effect,zh:legacySupportReasons.active.effectZh},
     ...pointExampleScene([
       segment('After school','When','when-school'), segment(', I could '),
       segment('walk','What','model-what-walk'), segment(' two laps around '),
@@ -2386,6 +2405,7 @@ const supportExampleMaterials = {
   },
   nature: {
     picture: 'B',
+    benefit: {en:'This would give me time to notice the wildlife around me.',zh:'這讓我有時間留意周遭的野生動物。'},
     detail: '例句先寫在樹下休息，再加上 watch the birds build their nests，寫出休息時看見的景象。',
     ...pointExampleScene([
       segment('I could '), segment('rest','What','model-what-rest'), segment(' under the '),
@@ -2394,6 +2414,7 @@ const supportExampleMaterials = {
   },
   friends: {
     picture: 'A',
+    benefit: {en:'This would give us time together outside school.',zh:'這讓我們在課餘也有時間相聚。'},
     detail: '例句從設施裡挑出溜滑梯作為碰面地點，再加上 play tag 說明朋友一起玩什麼。',
     ...pointExampleScene([
       segment('After school','When','when-school'), segment(', my friends and I could meet by '),
@@ -2401,6 +2422,9 @@ const supportExampleMaterials = {
     ],'放學後，我可以和朋友約在溜滑梯旁，一起玩鬼抓人。')
   }
 };
+function isExerciseBreak(activityId){
+  return activityId==='model-what-rest' || activityId==='what-picnic';
+}
 function buildPointSentence(why, items, mode){
   const reasons = {
     relax: {
@@ -2505,7 +2529,7 @@ function buildPointSentence(why, items, mode){
     sentenceZh += '，這樣' + pronounZh + '就能' + purposeZh;
   }else if(mode === 'explain'){
     let [effect, effectZh] = reason.effect;
-    if(why === 'active' && (What?.id === 'model-what-rest' || What?.id === 'what-picnic')){
+    if(why === 'active' && isExerciseBreak(What?.id)){
       [effect, effectZh] = ['give me a chance to recover after exercise', '讓我有機會在運動後恢復體力'];
     }
     append(', which would ' + effect);
@@ -2825,9 +2849,6 @@ function updatePointControls(point,openSelected=false){
     }
     if(openSelected)group.open=!!item;
   }
-  for(const mode of panel.querySelectorAll('[data-point-mode]')){
-    mode.checked=mode.dataset.pointMode===(draft.mode||'example');
-  }
   if(openSelected)syncPointGroupToggle();
   $('pointSentenceResult').innerHTML=pointSentenceResult(point);
   save();
@@ -2843,20 +2864,15 @@ $('stage').addEventListener('change',e=>{
     placed:work.placed?s.endingPlans[work.route].placed:[null,null]};
   save();$('endingPreview').innerHTML=endingPreview(endingWork());return;
  }
- if(s.active===4 && (el.hasAttribute('data-point-material') || el.hasAttribute('data-point-mode'))){
+ if(s.active===4 && el.hasAttribute('data-point-material')){
   const point=currentSupportPlans()[s.supportSlot-1];
   if(!point.why)return;
   const draft=point.drafts[point.why]??={};
-  if(el.hasAttribute('data-point-material')){
-   const item=pointMaterials.find(entry=>entry.key===el.dataset.pointMaterial);
-   if(!item)return;
-   const chosen=chosenPointMaterials(draft.materials);
-   draft.materials=chosen.filter(entry=>entry.q!==item.q).map(entry=>entry.key);
-   if(el.checked)draft.materials.push(item.key);
-  }else{
-   if(!el.checked || !['example','explain'].includes(el.dataset.pointMode))return;
-   draft.mode=el.dataset.pointMode;
-  }
+  const item=pointMaterials.find(entry=>entry.key===el.dataset.pointMaterial);
+  if(!item)return;
+  const chosen=chosenPointMaterials(draft.materials);
+  draft.materials=chosen.filter(entry=>entry.q!==item.q).map(entry=>entry.key);
+  if(el.checked)draft.materials.push(item.key);
   updatePointControls(point);return;
  }
  if(el.matches('[data-support-why]')){
@@ -2945,7 +2961,6 @@ $('stage').addEventListener('click',async e=>{
   if(!point.why)return;
   const draft=point.drafts[point.why]??={};
   draft.materials=exampleMaterialKeys(point.why);
-  draft.mode='example';
   updatePointControls(point,true);return;
  }
  if(s.active===5 && b.hasAttribute('data-ending-support')){
@@ -2977,10 +2992,10 @@ $('stage').addEventListener('click',async e=>{
   const slot=s.supportSlot,point=currentSupportPlans()[slot-1];
   if(!point.why)return;
   const draft=point.drafts[point.why];
-  const {text}=pointPreview(point.why,draft);
+  const {text}=pointPreview(point.why,draft,slot);
   if(!text || (point.placed && placedPointText(point)===text))return;
   draft.placedSentence=text;
-  draft.placedSelection=pointSelection(draft);
+  draft.placedSelection=pointSelection({materials:draft.materials});
   point.placed=true;s.layer=slot;save();renderBurger();
   b.setAttribute('aria-disabled','true');
   b.textContent='✓ 已放進漢堡 · '+(slot===1?'重點一':'重點二');

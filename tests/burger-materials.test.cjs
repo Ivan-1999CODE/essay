@@ -169,7 +169,6 @@ function loadLesson(saved) {
     stanceStarter: value => change({ type: 'radio', 'data-stance-starter': value, value }),
     stanceMaterial: (picture, value) => change({ type: 'radio', 'data-stance-material': '', 'data-picture': picture, value }),
     supportWhy: value => change({ type: 'radio', 'data-support-why': '', value }),
-    pointMode: value => change({ type: 'radio', 'data-point-mode': value, value }),
     pointMaterial: (key, checked = true) => change({ type: 'checkbox', 'data-point-material': key, value: key }, checked),
     pointPreset: () => click({ 'data-point-preset': '' }),
     supportSlot: number => click({ 'data-support-slot': String(number) }),
@@ -1437,9 +1436,19 @@ function pointChecks(lesson) {
     .map(tag => tag.match(/data-point-material="([^"]+)"/)[1]).sort();
 }
 
+function pointPreviewRows(lesson) {
+  const sections = lesson.app.stage4().matchAll(/<section\b[^>]*\bdata-point-role="([^"]+)"[^>]*>([\s\S]*?)<\/section>/g);
+  return Array.from(sections, ([, role, body]) => {
+    const label = body.match(/<h4\b[^>]*>([\s\S]*?)<\/h4>/);
+    const english = body.match(/<p\b[^>]*\blang="en"[^>]*>([\s\S]*?)<\/p>/);
+    const chinese = body.match(/<p\b[^>]*\blang="zh-Hant"[^>]*>([^<]+)<\/p>/);
+    assert.ok(label && english && chinese, role + ' has a title, an English sentence and a plain-text translation');
+    return { role, label: readableHtml(label[1]), english: english[1], chinese: readableHtml(chinese[1]) };
+  });
+}
+
 function pointPreviewMarkup(lesson) {
-  const match = lesson.app.stage4().match(/<(\w+)\b[^>]*id="pointSentencePreview"[^>]*>([\s\S]*?)<\/\1>/);
-  return match ? match[2] : '';
+  return pointPreviewRows(lesson).map(row => row.english).join(' ');
 }
 
 function pointPreview(lesson) {
@@ -1447,9 +1456,7 @@ function pointPreview(lesson) {
 }
 
 function pointTranslation(lesson) {
-  const match = lesson.app.stage4().match(/<(\w+)\b[^>]*id="pointSentenceTranslation"[^>]*>([\s\S]*?)<\/\1>/);
-  if (match) assert.doesNotMatch(match[2], /<[^>]+>/, 'the translation is plain text');
-  return match ? readableHtml(match[2]) : '';
+  return pointPreviewRows(lesson).map(row => row.chinese).join('');
 }
 
 function pointMarks(english) {
@@ -1479,18 +1486,20 @@ function supportLayer(lesson, slot) {
   return readableHtml(supportLayerMarkup(lesson, slot));
 }
 
+const originalSupport = {
+  relax: ['First, it helps me relax after a busy school day.', 'For example, I can walk under the trees and listen to birds.',
+    'This helps me stop thinking about schoolwork for a while.'],
+  family: ['Second, the lawn gives my family a place to spend time together.',
+    'On weekends, we can have a picnic on the grass and talk about our week.', 'This gives us time to listen to each other.']
+};
+
 test('both support slots offer five bilingual examples, with a staged source reading for the first two', async () => {
   const lesson = loadLesson();
   const nav = lesson.byId('lessonNav').innerHTML;
   assert.deepEqual([...nav.matchAll(/<span class="name">([^<]+)<\/span>/g)].map(match => match[1]),
     ['主架構', '找特點', '組句子', '選立場', '想理由或情境', '結尾', '案例文章']);
   lesson.app.navigate(4, false);
-  const cases = {
-    relax: ['First, it helps me relax after a busy school day.', 'For example, I can walk under the trees and listen to birds.',
-      'This helps me stop thinking about schoolwork for a while.'],
-    family: ['Second, the lawn gives my family a place to spend time together.',
-      'On weekends, we can have a picnic on the grass and talk about our week.', 'This gives us time to listen to each other.']
-  };
+  const cases = originalSupport;
   const reasons = ['relax', 'family', 'active', 'nature', 'friends'];
   const initial = lesson.app.stage4();
   const slots = [...initial.matchAll(/<button\b([^>]*\bdata-support-slot="([12])"[^>]*)>([\s\S]*?)<\/button>/g)];
@@ -1537,7 +1546,7 @@ test('both support slots offer five bilingual examples, with a staged source rea
       for (const [other, sentences] of Object.entries(cases)) {
         if (why !== other) for (const sentence of sentences) assert.ok(!text.includes(sentence));
       }
-      assert.doesNotMatch(html, /<textarea\b|data-point-writing\b|data-point-adopt\b/);
+      assert.doesNotMatch(html, /<textarea\b|data-point-writing\b|data-point-adopt\b|data-point-mode\b|解釋這個理由|舉一個例子/);
       assert.match(html, /<button\b[^>]*\bdata-point-preset\b/);
       await lesson.placeSupport();
       assert.ok(Object.values(cases).flat().every(sentence => !supportLayer(lesson, slot).includes(sentence)));
@@ -1551,7 +1560,7 @@ test('both support slots offer five bilingual examples, with a staged source rea
   assert.equal(lesson.app.state.active, 6, 'a matched source links to the full case');
 });
 
-test('each support preset selects the materials for the displayed example in the current slot', async () => {
+test('each support preset builds three bilingual sentences and highlights its selected example materials', async () => {
   const lesson = loadLesson();
   lesson.app.navigate(4, false);
   const selectedBefore = plain(lesson.app.state.categoryPicks);
@@ -1594,13 +1603,23 @@ test('each support preset selects the materials for the displayed example in the
       assert.equal(lesson.app.materialItems(picture).find(item => item.id === mark.id).q, mark.category);
     }
 
-    await lesson.pointMode('explain');
     await lesson.pointMaterial('B:how-refreshed');
     await lesson.pointPreset();
     assert.deepEqual(pointChecks(lesson), expected);
-    assert.equal(pointPreview(lesson), readableHtml(scene), 'the preset reconstructs the selected example');
+    const passage = pointPreview(lesson);
+    const rows = pointPreviewRows(lesson);
+    assert.deepEqual(rows.map(row => row.role), ['reason', 'example', 'explanation']);
+    for (const row of rows) {
+      assert.match(row.label, new RegExp('\\b' + row.role + '\\b', 'i'), 'each displayed sentence identifies its role');
+    }
+    const sentences = rows.map(row => readableHtml(row.english));
+    assert.match(sentences[0], /^Second, /);
+    assert.equal(sentences[1], readableHtml(scene), 'the middle sentence is the selected example');
+    assert.notEqual(sentences[0].replace(/^Second, /, '').toLowerCase(), sentences[2].toLowerCase());
+    if (originalSupport[why]) assert.equal(passage, originalSupport[why].join(' ').replace(/^First,/, 'Second,'));
     assert.deepEqual(pointMarks(pointPreviewMarkup(lesson)), marks, 'the preset and the reference color the same words');
-    assert.equal(pointTranslation(lesson), readableHtml(translation), 'the preview uses the original Chinese translation');
+    const translated = rows.map(row => row.chinese);
+    assert.equal(translated[1], readableHtml(translation));
     assert.doesNotMatch(lesson.app.stage4(), /例句把散步的路線寫成|再用 two laps 說明走了幾圈/);
     await lesson.pointPreset();
     assert.deepEqual(pointChecks(lesson), expected, 'reapplying the preset is idempotent');
@@ -1656,25 +1675,26 @@ test('manual 5W1H edits survive reason, slot and route changes and reach the ham
   assert.deepEqual(pointChecks(lesson), [walk, weekends].sort(), 'new choices replace the same category');
   const revised = pointPreview(lesson);
   assert.match(revised, /weekends/i);
-  assert.doesNotMatch(revised, /after school/i);
+  assert.doesNotMatch(revised.split('. ')[1], /after school/i);
   assert.ok(supportLayer(lesson, 1).includes(original), 'the last placement survives preview changes');
   assert.ok(!supportLayer(lesson, 1).includes(revised));
   await lesson.pointMaterial(weekends, false);
   assert.deepEqual(pointChecks(lesson), [walk]);
   assert.doesNotMatch(pointPreview(lesson), /weekends/i);
   await lesson.pointMaterial(weekends);
-  await lesson.pointMode('explain');
-  const explanation = pointPreview(lesson);
-  assert.notEqual(explanation, revised);
-  assert.match(explanation, /walk(?:ing)?\b/i);
+  assert.equal(pointPreview(lesson), revised);
+  const [, scene, benefit] = originalSupport.relax;
+  assert.ok(revised.startsWith('First, I want to relax after school. '));
+  assert.ok(revised.endsWith(' ' + benefit));
+  assert.ok(!revised.includes(scene), 'a manual material edit replaces the example sentence');
   assert.ok(supportLayer(lesson, 1).includes(original));
   await lesson.placeSupport();
-  assert.ok(supportLayer(lesson, 1).includes(explanation));
+  assert.ok(supportLayer(lesson, 1).includes(revised));
   await lesson.supportWhy('friends');
   assert.deepEqual(pointChecks(lesson), []);
   await lesson.pointPreset();
   await lesson.supportWhy('relax');
-  assert.equal(pointPreview(lesson), explanation);
+  assert.equal(pointPreview(lesson), revised);
   await lesson.placeSupport();
   await lesson.supportSlot(2);
   await lesson.supportWhy('relax');
@@ -1689,35 +1709,28 @@ test('manual 5W1H edits survive reason, slot and route changes and reach the ham
   await useRoute('B');
   lesson = loadLesson(lesson.snapshot());
   assert.deepEqual(pointChecks(lesson), [walk, weekends].sort());
-  assert.equal(pointPreview(lesson), explanation);
-  assert.ok(supportLayer(lesson, 1).includes(explanation));
+  assert.equal(pointPreview(lesson), revised);
+  assert.ok(supportLayer(lesson, 1).includes(revised));
   assert.ok(supportLayer(lesson, 2).includes(second));
   assert.deepEqual(plain(lesson.app.state.categoryPicks), originalPicks);
 });
 
-test('Chinese previews track the chosen material and the writing mode, including an empty selection', async () => {
+test('Chinese previews place the selected details between the reason and its original explanation', async () => {
   const lesson = loadLesson();
   lesson.app.navigate(4, false);
   await lesson.supportWhy('relax');
   assert.equal(pointTranslation(lesson), '');
-  await lesson.pointMode('explain');
-  assert.equal(pointTranslation(lesson), '');
-  await lesson.pointMode('example');
   const keys = ['B:when-school', 'B:model-what-walk', 'B:model-where-there',
     'A:who-family', 'B:why-break', 'B:how-relaxed'];
   for (const key of keys) await lesson.pointMaterial(key);
-  const example = pointTranslation(lesson);
+  const sentences = pointTranslation(lesson).match(/[^。]+。/g);
+  assert.deepEqual([sentences[0], sentences[2]], ['首先，我想在放學後放鬆心情。', '這讓我能暫時不去想學校的功課。']);
   for (const detail of [/放學/, /散步/, /樹蔭?下/, /(?:父母|家長).*?(?:孩子|兒童)/, /課業|功課/, /放鬆|輕鬆/]) {
-    assert.match(example, detail, 'the translation includes the selected detail');
+    assert.match(sentences[1], detail, 'the translated example includes the selected detail');
   }
-  await lesson.pointMode('explain');
-  const explanation = pointTranslation(lesson);
-  assert.notEqual(explanation, example);
-  assert.match(explanation, /散步/);
-  assert.match(explanation, /課業|功課/);
   await lesson.pointMaterial('B:when-weekend');
   assert.match(pointTranslation(lesson), /週末/);
-  assert.doesNotMatch(pointTranslation(lesson), /放學/);
+  assert.doesNotMatch(pointTranslation(lesson).split('。')[1], /放學/);
   await lesson.pointMaterial('B:when-weekend', false);
   for (const key of keys.slice(1)) await lesson.pointMaterial(key, false);
   assert.equal(pointTranslation(lesson), '', 'clearing the final material removes the old translation');
@@ -1730,7 +1743,9 @@ test('support sentences highlight only the selected source phrases even when the
   const marks = () => pointMarks(pointPreviewMarkup(lesson));
   assert.deepEqual(marks(), []);
   await lesson.pointMaterial('A:model-what-playing');
-  assert.equal(pointPreview(lesson), 'I could play.');
+  const reason = 'First, I want to relax after school.';
+  const benefit = originalSupport.relax[2];
+  assert.equal(pointPreview(lesson), [reason, 'I could play.', benefit].join(' '));
   assert.deepEqual(marks(), [{ id: 'model-what-playing', category: 'What', text: 'play' }]);
   for (const key of ['B:when-school', 'A:model-where-slides', 'B:who-visitors', 'B:why-break', 'B:model-how-quiet']) {
     await lesson.pointMaterial(key);
@@ -1738,27 +1753,21 @@ test('support sentences highlight only the selected source phrases even when the
   const common = 'After school, I could play near the slides and climbing frames with other visitors';
   const atmosphere = " and take in the park's quiet atmosphere";
   const purpose = 'take a break from schoolwork';
-  const sentences = {
-    example: common + ' to ' + purpose + atmosphere + '.',
-    explain: common + atmosphere + ', so I could ' + purpose + '.'
-  };
-  for (const [mode, sentence] of Object.entries(sentences)) {
-    await lesson.pointMode(mode);
-    assert.equal(pointPreviewMarkup(lesson).replace(/<\/?mark\b[^>]*>/g, '').replace(/&#39;/g, "'"), sentence);
-    const expected = [
-      ['when-school', 'When', 'After school'], ['model-what-playing', 'What', 'play'],
-      ['model-where-slides', 'Where', 'slides and climbing frames'], ['who-visitors', 'Who', 'visitors'],
-      ['model-how-quiet', 'How', 'quiet'], ['why-break', 'Why', mode === 'example' ? 'to ' + purpose : purpose]
-    ];
-    const actual = marks();
-    assert.equal(actual.length, expected.length);
-    for (const [id, category, text] of expected) {
-      assert.deepEqual(actual.find(mark => mark.id === id), { id, category, text });
-    }
-    assert.ok(pointTranslation(lesson));
-    await lesson.placeSupport();
-    assert.equal(lesson.snapshot().supportPlans.pending[0].drafts.relax.placedSentence, sentence);
+  const passage = [reason, common + ' to ' + purpose + atmosphere + '.', benefit].join(' ');
+  assert.equal(pointPreview(lesson), passage);
+  const expected = [
+    ['when-school', 'When', 'After school'], ['model-what-playing', 'What', 'play'],
+    ['model-where-slides', 'Where', 'slides and climbing frames'], ['who-visitors', 'Who', 'visitors'],
+    ['model-how-quiet', 'How', 'quiet'], ['why-break', 'Why', 'to ' + purpose]
+  ];
+  const actual = marks();
+  assert.equal(actual.length, expected.length);
+  for (const [id, category, text] of expected) {
+    assert.deepEqual(actual.find(mark => mark.id === id), { id, category, text });
   }
+  assert.ok(pointTranslation(lesson));
+  await lesson.placeSupport();
+  assert.ok(supportLayer(lesson, 1).includes(passage));
   await lesson.pointMaterial('B:model-how-quiet', false);
   assert.ok(marks().every(mark => mark.category !== 'How'));
   assert.equal(marks().length, 5);
@@ -1775,6 +1784,7 @@ test('the hamburger restores the colors of the placed sentence even when the cur
   await lesson.supportWhy('family');
   await lesson.pointPreset();
   const original = pointPreview(lesson);
+  assert.equal(original, originalSupport.family.join(' ').replace(/^Second,/, 'First,'));
   const originalMarks = pointMarks(pointPreviewMarkup(lesson));
   assert.ok(originalMarks.length > 1);
   function checkPlaced(sentence, marks) {
@@ -1785,7 +1795,6 @@ test('the hamburger restores the colors of the placed sentence even when the cur
   await lesson.placeSupport();
   checkPlaced(original, originalMarks);
   await lesson.pointMaterial('B:model-what-walk');
-  await lesson.pointMode('explain');
   const revised = pointPreview(lesson);
   const revisedMarks = pointMarks(pointPreviewMarkup(lesson));
   assert.notEqual(revised, original);
@@ -1902,10 +1911,11 @@ test('the second hamburger keeps the stance and both placed supports colored in 
     await lesson.supportWhy(why);
     await lesson.pointPreset();
     contents.push(pointPreview(lesson));
+    assert.equal(contents.at(-1), originalSupport[why].join(' '));
     marks.push(pointMarks(pointPreviewMarkup(lesson)));
     await lesson.placeSupport();
   }
-  await lesson.pointMode('explain');
+  await lesson.pointMaterial('B:model-what-walk');
   assert.notEqual(pointPreview(lesson), contents[2]);
   for (const step of [3, 4, 5]) {
     lesson.app.navigate(step, false);
@@ -1938,6 +1948,36 @@ test('previously written support remains readable until the learner places a rep
   await restored.placeSupport();
   assert.ok(supportLayer(restored, 1).includes(next));
   assert.ok(!supportLayer(restored, 1).includes(english));
+});
+
+test('saved single-sentence examples and explanations stay in the hamburger until the respective passage is adopted', async () => {
+  const old = [
+    { why: 'relax', mode: 'explain', materials: ['B:model-what-walk', 'B:model-where-there'],
+      text: 'I could walk under the trees, which would help me unwind.' },
+    { why: 'family', mode: 'example', materials: ['B:when-weekend', 'B:what-picnic', 'B:where-on-grass'],
+      text: originalSupport.family[1] }
+  ];
+  let lesson = loadLesson({
+    active: 4, materialVersion: 4, supportVersion: 2,
+    supportPlans: { pending: old.map(({why, mode, materials, text}) => ({
+      why, placed: true, drafts: { [why]: { materials, mode, placedSentence: text, placedSelection: { materials, mode } } }
+    })) }
+  });
+  for (const [i, point] of old.entries()) {
+    await lesson.supportSlot(i + 1);
+    assert.equal(pointPreview(lesson), originalSupport[point.why].join(' '));
+    const hamburger = supportLayer(lesson, i + 1);
+    assert.ok(hamburger.includes(point.text));
+    assert.ok(!hamburger.includes(originalSupport[point.why][2]));
+  }
+  await lesson.placeSupport();
+  lesson = loadLesson(lesson.snapshot());
+  assert.ok(supportLayer(lesson, 2).includes(originalSupport.family.join(' ')));
+  assert.ok(supportLayer(lesson, 1).includes(old[0].text));
+  await lesson.supportSlot(1);
+  await lesson.placeSupport();
+  assert.ok(supportLayer(lesson, 1).includes(originalSupport.relax.join(' ')));
+  assert.ok(!supportLayer(lesson, 1).includes(old[0].text));
 });
 
 test('a previously adopted material-based support keeps its exact passage after upgrading and reloading', async () => {
@@ -2111,11 +2151,10 @@ test('the learner’s case assembles placed sentences, reasons and translations 
   lesson.app.navigate(4, false);
   const points = [];
   const translations = [];
-  for (const [slot, why, mode] of [[1, 'friends', 'example'], [2, 'active', 'explain']]) {
+  for (const [slot, why] of [[1, 'friends'], [2, 'active']]) {
     await lesson.supportSlot(slot);
     await lesson.supportWhy(why);
     await lesson.pointPreset();
-    await lesson.pointMode(mode);
     points.push(pointPreview(lesson));
     translations.push(pointTranslation(lesson));
     await lesson.placeSupport();
@@ -2134,15 +2173,11 @@ test('the learner’s case assembles placed sentences, reasons and translations 
   assert.ok(complete.zh[0].startsWith(lesson.app.currentOpeningExample().zh));
   assert.ok(complete.zh[0].endsWith('圖 A 中有一座色彩繽紛的遊樂場，裡面有溜滑梯和攀爬架。人們可以散步或休息。一座公園提供玩耍的場所，另一座則提供散步和休息的空間。'));
   const second = complete.en[1];
-  assert.ok(second.startsWith(opening));
-  assert.ok(second.endsWith(ending));
-  assert.ok(second.indexOf(points[0]) >= opening.length && second.indexOf(points[1]) > second.indexOf(points[0]));
-  assert.match(second.slice(opening.length, second.indexOf(points[0])), /friend/i);
-  assert.match(second.slice(second.indexOf(points[0]) + points[0].length, second.indexOf(points[1])), /exercis|active/i);
+  assert.equal(second, [opening, ...points, ending].join(' '), 'both three-sentence passages appear exactly once in order');
   for (const text of translations) assert.ok(text && complete.zh[1].includes(text), text);
 
   lesson.app.navigate(4, false);
-  await lesson.pointMode('example');
+  await lesson.pointMaterial('B:when-weekend');
   const replacement = pointPreview(lesson);
   assert.notEqual(replacement, points[1]);
   assert.deepEqual(readCase(), complete, 'changing the preview keeps the previously placed support and ending');
