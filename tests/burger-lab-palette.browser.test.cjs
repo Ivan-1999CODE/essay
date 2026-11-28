@@ -28,6 +28,21 @@ async function checkPointSentence(layer, sentence, markedPhrases) {
   assert.deepEqual(marks, markedPhrases.map(([text, tone]) => ({ text, tone, background: pointBackgrounds[tone] })));
 }
 
+async function checkActionLayout(page, placement, next) {
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const left = await placement.boundingBox();
+    const right = await next.boundingBox();
+    assert.ok(left && right, 'both actions are visible at ' + width + 'px');
+    assert.ok(left.x + left.width < right.x && right.x + right.width <= width);
+    const group = await next.locator('..').boundingBox();
+    assert.ok(Math.abs(right.x + right.width - group.x - group.width) < 2,
+      'the onward action aligns with the right side of the row at ' + width + 'px');
+    assert.ok(Math.abs((left.y + left.height / 2) - (right.y + right.height / 2)) < 2,
+      'the placement and navigation actions share a row at ' + width + 'px');
+  }
+}
+
 test('the second Bonus card opens from its title and keeps the placed sentence when closed', async () => {
   const browser = await chromium.launch({ channel: 'msedge', headless: true });
   try {
@@ -307,7 +322,6 @@ test('the material and fusion toggles keep focus, selections, and independently 
     assert.equal(await page.getByText('範例來源備註', { exact: true }).count(), 0);
     await page.locator('#step-2').click();
     for (const picture of ['A', 'B']) {
-      await page.locator('[data-switch="sentence"][data-value="' + picture + '"]').first().click();
       await page.locator('[data-model-preset][data-picture="' + picture + '"]').click();
       const fuse = page.locator('[data-model-fuse][data-picture="' + picture + '"]');
       const output = page.locator('#modelOutput-' + picture);
@@ -315,7 +329,15 @@ test('the material and fusion toggles keep focus, selections, and independently 
       await page.keyboard.press('Enter');
       assert.equal(await fuse.getAttribute('aria-expanded'), 'true');
       const sentence = await output.innerText();
-      await page.locator('[data-model-adopt][data-picture="' + picture + '"]').click();
+      const place = page.locator('[data-model-adopt][data-picture="' + picture + '"]');
+      const next = page.getByRole('button', { name: /前往圖 B 特色/ });
+      assert.equal(await next.count(), 0);
+      await place.click();
+      if (picture === 'A') {
+        await checkActionLayout(page, place, next);
+      } else {
+        assert.equal(await next.count(), 0);
+      }
       await fuse.focus();
       await page.keyboard.press('Space');
       assert.equal(await output.isVisible(), false);
@@ -325,6 +347,13 @@ test('the material and fusion toggles keep focus, selections, and independently 
       assert.equal(await layer.innerText(), sentence);
       await page.keyboard.press('Enter');
       assert.equal(await output.innerText(), sentence);
+      if (picture === 'A') {
+        await page.reload();
+        await next.focus();
+        await page.keyboard.press('Enter');
+        assert.equal(await page.locator('[data-switch="sentence"][data-value="B"]').first().getAttribute('aria-pressed'), 'true');
+        assert.equal(await layer.innerText(), sentence);
+      }
     }
     assert.equal(await page.getByText('範例來源備註', { exact: true }).count(), 0);
   } finally {
@@ -391,11 +420,12 @@ test('the fifth step synchronizes all six material panels and returns to a saved
     assert.deepEqual(await checked(), firstPicks, 'expanding and collapsing keeps checked materials');
 
     assert.equal(await nextSlot.isVisible(), false);
-    assert.match(await place.innerText(), /放進漢堡\s*·\s*重點一/);
+    assert.equal(await place.innerText(), '把重點 1 放進漢堡');
     await place.click();
     await nextSlot.waitFor({ state: 'visible' });
-    assert.match(await nextSlot.innerText(), /重新前進重點二/);
-    assert.match(await nextSlot.innerText(), /[➜→]/);
+    assert.equal(await place.innerText(), '✓ 重點 1 已放進漢堡');
+    assert.match(await nextSlot.innerText(), /前進重點 2/);
+    await checkActionLayout(page, place, nextSlot);
     await nextSlot.click();
     assert.equal(await slot(2).getAttribute('aria-pressed'), 'true');
     assert.equal(await slot(2).evaluate(button => button === document.activeElement), true);

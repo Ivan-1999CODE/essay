@@ -713,6 +713,12 @@ details.bonus-example-card:not([open])>.bonus-example-header{border-bottom:0}
 .point-material-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem 1rem}
 .point-material-heading h3{margin:0}
 .point-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
+.placement-actions{display:flex;align-items:center;flex-wrap:nowrap;gap:.5rem}
+.placement-actions .btn{min-width:0}
+.lesson-next-action{margin-inline-start:auto}
+@media(max-width:600px){
+  .placement-actions .btn{padding-inline:.5rem;text-wrap:balance}
+}
 .point-material-list{display:grid;gap:.4rem}
 .point-material-group{border:1px solid var(--line);border-left:4px solid var(--category-border);border-radius:8px;background:var(--surface-light)}
 .point-material-group summary{padding:.55rem .75rem;cursor:pointer;color:var(--ink);font-weight:700}
@@ -1585,9 +1591,25 @@ function pictureChoiceLabel(p,text) {
   if (current===text && s.placed[key]) return '✓ 已放進漢堡';
   return current && current!==text ? '改用這個示範，放進漢堡' : '把這個示範放進漢堡';
 }
-function pictureChoiceButton(p,text,attributes) {
+const pictureNextButton='<button type="button" class="btn lesson-next-action" data-picture-next aria-controls="pictureSentenceCard">前往圖 B 特色 <span aria-hidden="true">→</span></button>';
+function pictureChoiceButton(p,text,attributes,label=pictureChoiceLabel(p,text)) {
   const key=p.toLowerCase()+'En';
-  return `<button type="button" class="btn secondary" ${attributes} data-picture="${p}" aria-pressed="${s.placed[key]===true && value(key)===text}">${pictureChoiceLabel(p,text)}</button>`;
+  const placed=s.placed[key]===true && value(key)===text;
+  const button=`<button type="button" class="btn secondary" ${attributes} data-picture="${p}" aria-pressed="${placed}">${label}</button>`;
+  return p==='A'?`<div class="point-actions placement-actions">${button}${placed?pictureNextButton:''}</div>`:button;
+}
+function isSupplementalChoice(p,text){
+  return sentenceExamples(p).some(item=>item.sentences.some((_,i)=>exampleChoiceText(item,i)===text));
+}
+function savedPictureChoice(p){
+  const key=p.toLowerCase()+'En',text=value(key),placed=s.placed[key]===true;
+  if(!text)return '';
+  if(placed){
+    const modelShown=text===MODEL_EXAMPLE[p].text && modelFusionReady(p);
+    if(p!=='A' || modelShown || isSupplementalChoice(p,text))return '';
+  }
+  return `<div id="savedPictureSentence"><h4>圖 ${p} 先前保存的句子</h4><p class="en" lang="en">${escape(text)}</p>
+    ${pictureChoiceButton(p,text,`data-place="${key}"`,placed?'✓ 已放進漢堡':'沿用這句，放進漢堡')}</div>`;
 }
 function exampleChoices(p,item) {
   const sentences=item.parts.map(parts=>'<p class="en" lang="en">'+renderSentenceParts(p,parts)+'</p>');
@@ -1603,7 +1625,8 @@ function renderSentenceExamples(p){
   const subject=item.subject?(categoryPicksFor(p).includes('Who')?'主詞 '+item.subject+' 取自你選用的 Who。':'補上的主詞：'+item.subject+'。你未選 Who，這裡只用它示範句子骨架。')+' ':'';
   return '<section class="sentence-example" data-sentence-example="'+item.id+'"><h4>'+item.title+'</h4><p class="example-source">使用材料：'+source+'</p>'+exampleChoices(p,item)+'<p class="example-frame">'+subject+item.frame+'</p></section>';
  }).join('');
- return renderModelFusion(p)+example('看圖 '+p+' 的補充組句示範',content);
+ const showChosen=p==='A' && s.placed.aEn && isSupplementalChoice(p,value('aEn'));
+ return renderModelFusion(p)+example('看圖 '+p+' 的補充組句示範',content,showChosen);
 }
 
 function bonusSourcePart(picture,part){
@@ -1784,16 +1807,15 @@ function handleBonusAction(b){
 function sentenceCard(key,label,hint,ex){return `<section class="card"><h3>${label}</h3>${hint?`<p class="lead">${hint}</p>`:''}${ex||''}${field(key,'我的英文句子','可以先寫簡單句，再補充細節。',true)}${place(key)}</section>`}
 function stage2() {
   const p = s.sentence;
-  const pictureKey = p.toLowerCase()+'En';
   return grid(`<section class="card opening-review">
     <div class="question-kicker">回頭看第二關描寫開頭</div><h3>我的第一段開頭</h3>
     ${openingExample()}
   </section>
-  <section class="card" data-point-tone="${p==='A'?1:2}"><div class="question-kicker">漢堡夾心 · 兩張圖分開練</div>
+  <section class="card" id="pictureSentenceCard" data-point-tone="${p==='A'?1:2}"><div class="question-kicker">漢堡夾心 · 兩張圖分開練</div>
     <p class="lead">為每張圖挑選合適的示範，放進第一段的漢堡。</p>
     ${switcher('sentence',[['A','① 圖 A 選句'],['B','② 圖 B 選句']],p)}
     ${materialBox(p)}${renderSentenceExamples(p)}
-    ${value(pictureKey) && !s.placed[pictureKey] ? `<div id="savedPictureSentence"><h4>圖 ${p} 先前保存的句子</h4><p class="en" lang="en">${escape(value(pictureKey))}</p><button type="button" class="btn secondary" data-place="${pictureKey}">沿用這句，放進漢堡</button></div>` : ''}
+    <div id="savedPictureChoice">${savedPictureChoice(p)}</div>
   </section>${renderBonus()}`);
 }
 function guidePictures(){
@@ -1994,19 +2016,21 @@ function matchingPointPreview(why,selection,slot,text){
   const previous=pointScene(why,selection.materials,selection.mode);
   return previous.text===text?previous:null;
 }
+function supportPlacementLabel(slot,placed){
+  return placed?`✓ 重點 ${slot} 已放進漢堡`:`把重點 ${slot} 放進漢堡`;
+}
 function pointSentenceResult(point){
   const {text,sentences}=pointPreview(point.why,point.drafts[point.why],s.supportSlot);
   const placed=point.placed && placedPointText(point)===text;
-  const slotName=s.supportSlot===1?'重點一':'重點二';
   const rows=sentences?.map(row=>`<section data-point-role="${row.role}">
     <h4>${row.label}</h4>
     <p lang="en">${renderMaterialParts(row.parts)}</p>
     <p lang="zh-Hant">${escape(row.zh)}</p>
     ${row.note?`<p class="hint">${escape(row.note)}</p>`:''}</section>`).join('');
   return `<div class="point-preview" aria-live="polite">${rows||'<p>選好例句素材後，這裡會顯示理由、例子和解釋三句。</p>'}</div>
-    <div class="point-actions">
-      <button type="button" class="btn soft" data-support-place ${!text?'disabled':''} aria-disabled="${placed||!text}">${placed?'✓ 已放進漢堡':'放進漢堡'} · ${slotName}</button>
-      ${s.supportSlot===1?`<button type="button" class="btn secondary" data-support-next-slot aria-controls="supportPart" ${placed?'':'hidden'}><span aria-hidden="true">→</span> 重新前進重點二</button>`:''}
+    <div class="placement-actions">
+      <button type="button" class="btn soft" data-support-place ${!text?'disabled':''} aria-disabled="${placed||!text}">${supportPlacementLabel(s.supportSlot,placed)}</button>
+      ${s.supportSlot===1?`<button type="button" class="btn lesson-next-action" data-support-next-slot aria-controls="supportPart" ${placed?'':'hidden'}>前進重點 2 <span aria-hidden="true">→</span></button>`:''}
     </div>`;
 }
 function supportDetails(){
@@ -2709,13 +2733,14 @@ function placePictureSentence(p,text) {
   invalidateOpeningDraft();
   save();
   renderBurger('sentences');
+  for(const next of $('stage').querySelectorAll('[data-picture-next]'))next.remove();
   for (const button of $('stage').querySelectorAll('[data-model-adopt], [data-example-adopt]')) {
     const choice=pictureButtonSentence(p,button);
     button.setAttribute('aria-pressed',String(choice===text));
     button.textContent=pictureChoiceLabel(p,choice);
+    if(p==='A' && choice===text)button.insertAdjacentHTML('afterend',pictureNextButton);
   }
-  const saved=$('savedPictureSentence');
-  if (saved) saved.hidden=true;
+  $('savedPictureChoice').innerHTML=savedPictureChoice(p);
   updateBonusSources();
   updateBonusStatus();
 }
@@ -2754,6 +2779,7 @@ function handleModelAction(b){
   s.modelFusion[p]=modelFusionReady(p)?'':modelSignature(p);
   save();
   $('modelFusion-'+p).outerHTML=renderModelFusion(p);
+  $('savedPictureChoice').innerHTML=savedPictureChoice(p);
   $('stage').querySelector('[data-model-fuse][data-picture="'+p+'"]').focus({preventScroll:true});
   return true;
  }
@@ -2998,7 +3024,7 @@ $('stage').addEventListener('click',async e=>{
   draft.placedSelection=pointSelection({materials:draft.materials});
   point.placed=true;s.layer=slot;save();renderBurger();
   b.setAttribute('aria-disabled','true');
-  b.textContent='✓ 已放進漢堡 · '+(slot===1?'重點一':'重點二');
+  b.textContent=supportPlacementLabel(slot,true);
   if(slot===1)$('pointSentenceResult').querySelector('[data-support-next-slot]').hidden=false;
   return;
  }
@@ -3015,15 +3041,17 @@ $('stage').addEventListener('click',async e=>{
   scrollLessonTarget(target,'start');target.focus({preventScroll:true});
   return;
  }
- if(b.dataset.switch){
-  const type=b.dataset.switch,v=b.dataset.value;
+ const nextPicture=b.hasAttribute('data-picture-next');
+ if(b.dataset.switch || nextPicture){
+  const type=nextPicture?'sentence':b.dataset.switch,v=nextPicture?'B':b.dataset.value;
+  if(nextPicture && (s.active!==2 || s.sentence!=='A' || !s.placed.aEn))return;
   if(type==='supportMethod'&&s[type]===v)return;
   s[type]=v;
   if(type==='supportMethod')s.layer=1;
   if(type==='picture')s.layer=v==='A'?1:2;
   save();render();
   const selected=$('stage').querySelector(`[data-switch="${type}"][data-value="${v}"]`);
-  if(type==='picture')scrollLessonTarget(selected,'start');
+  if(type==='picture'||nextPicture)scrollLessonTarget(selected,'start');
   selected.focus({preventScroll:true});
   return;
  }
@@ -3038,6 +3066,10 @@ $('stage').addEventListener('click',async e=>{
   const key=b.dataset.place;
   if(s.active===2 && key===s.sentence.toLowerCase()+'En'){
    placePictureSentence(s.sentence,value(key));
+   if(s.sentence==='A'){
+    const next=$('stage').querySelector('[data-picture-next]');
+    if(next){next.closest('details')?.setAttribute('open','');next.focus({preventScroll:true});return}
+   }
    const layer=$('liveBurger').querySelector('[data-burger-sentence="'+key+'"]');
    layer.setAttribute('tabindex','-1');
    layer.focus({preventScroll:true});
